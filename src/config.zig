@@ -17,9 +17,7 @@ const cfg = @This();
 // The generated protocol headers are on the include path already, so the
 // layer and anchor names below can be written the way the protocol spells them
 // instead of as bare numbers.
-const wl = @cImport({
-    @cInclude("wlr-layer-shell-unstable-v1-client-protocol.h");
-});
+const wl = @import("c");
 
 comptime {
     std.debug.assert(cfg.builtin.os.tag == .linux);

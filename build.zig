@@ -28,10 +28,15 @@ pub fn build(b: *std.Build) !void {
     // is no stale checked-in font table to go out of sync with the BDF.
     // `zig build` runs with the build root as its working directory, so a
     // relative -Dfont path and the default both resolve from here.
-    const bdf_abs = b.path(font_path).getPath2(b, null);
+    const bdf_lazy: std.Build.LazyPath = if (std.fs.path.isAbsolute(font_path))
+        .{ .cwd_relative = font_path }
+    else
+        b.path(font_path);
+    // Make the configure cache notice edits to the BDF file.
+    b.dependOnFileContents(bdf_lazy);
     const bdf_bytes = try std.Io.Dir.cwd().readFileAlloc(
         b.graph.io,
-        bdf_abs,
+        font_path,
         b.allocator,
         .limited(8 << 20),
     );
@@ -67,6 +72,38 @@ pub fn build(b: *std.Build) !void {
     const xdg_c = scanCode(b, xdg_protocol, "xdg-shell-protocol.c");
 
     // ---------------------------------------------------------------------
+    // C bindings
+    //
+    // Zig no longer has @cImport, so the headers are run through the
+    // translate-c step at build time and imported as a normal module.
+    // ---------------------------------------------------------------------
+    const c_header = gen.add("c.h",
+        \\#include <stdlib.h>
+        \\#include <string.h>
+        \\#include <unistd.h>
+        \\#include <fcntl.h>
+        \\#include <time.h>
+        \\#include <signal.h>
+        \\#include <dirent.h>
+        \\#include <sys/stat.h>
+        \\#include <sys/mman.h>
+        \\#include <sys/wait.h>
+        \\#include <wayland-client.h>
+        \\#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+        \\#include "river-status-unstable-v1-client-protocol.h"
+    );
+    const translate_c = b.addTranslateC(.{
+        .root_source_file = c_header,
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    translate_c.addIncludePath(wl_header.dirname());
+    translate_c.addIncludePath(river_header.dirname());
+    translate_c.addIncludePath(xdg_header.dirname());
+    const c_mod = translate_c.createModule();
+
+    // ---------------------------------------------------------------------
     // The bar
     // ---------------------------------------------------------------------
     const bar_mod = b.createModule(.{
@@ -76,9 +113,7 @@ pub fn build(b: *std.Build) !void {
         .link_libc = true,
     });
     bar_mod.addAnonymousImport("font", .{ .root_source_file = font_zig });
-    bar_mod.addIncludePath(wl_header.dirname());
-    bar_mod.addIncludePath(river_header.dirname());
-    bar_mod.addIncludePath(xdg_header.dirname());
+    bar_mod.addImport("c", c_mod);
     bar_mod.addCSourceFile(.{ .file = wl_c, .flags = &.{} });
     bar_mod.addCSourceFile(.{ .file = river_c, .flags = &.{} });
     bar_mod.addCSourceFile(.{ .file = xdg_c, .flags = &.{} });
@@ -95,7 +130,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .link_libc = true,
     });
-    test_mod.addIncludePath(wl_header.dirname());
+    test_mod.addImport("c", c_mod);
     const unit_tests = b.addTest(.{ .root_module = test_mod });
     const run_tests = b.addRunArtifact(unit_tests);
     const test_step = b.step("test", "Run the config tests");
@@ -103,7 +138,7 @@ pub fn build(b: *std.Build) !void {
 
     const run_cmd = b.addRunArtifact(bar);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| run_cmd.addArgs(args);
+    run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run the bar");
     run_step.dependOn(&run_cmd.step);
 }

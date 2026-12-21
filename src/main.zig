@@ -15,21 +15,7 @@ const builtin = @import("builtin");
 const cfg = @import("config.zig");
 const font_data = @import("font");
 
-const c = @cImport({
-    @cInclude("stdlib.h");
-    @cInclude("string.h");
-    @cInclude("unistd.h");
-    @cInclude("fcntl.h");
-    @cInclude("time.h");
-    @cInclude("signal.h");
-    @cInclude("dirent.h");
-    @cInclude("sys/stat.h");
-    @cInclude("sys/mman.h");
-    @cInclude("sys/wait.h");
-    @cInclude("wayland-client.h");
-    @cInclude("wlr-layer-shell-unstable-v1-client-protocol.h");
-    @cInclude("river-status-unstable-v1-client-protocol.h");
-});
+const c = @import("c");
 
 // ===========================================================================
 // 1. c bindings
@@ -166,7 +152,7 @@ const Pool = struct {
     height: u32 = 0,
     stride: usize = 0,
     size: usize = 0,
-    buffers: [n_buffers]Buffer = [_]Buffer{.{}} ** n_buffers,
+    buffers: [n_buffers]Buffer = [_]Buffer{.{}} *  n_buffers,
     valid: bool = false,
 
     fn px(self: *const Pool, index: usize) []u32 {
